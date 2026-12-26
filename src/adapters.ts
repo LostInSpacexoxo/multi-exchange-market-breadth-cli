@@ -1,13 +1,4 @@
-import { SpotClient as Htx } from "@siebly/htx-api";
-import { RestClient as Hyperliquid } from "@siebly/hyperliquid-api";
-import { SpotClient as Kraken } from "@siebly/kraken-api";
-import { RestClient as Gate } from "gateio-api";
-import { SpotClient as Kucoin } from "kucoin-api";
-import { CBAdvancedTradeClient } from "coinbase-api";
-import { RestClientV2 } from "bitget-api";
-import { RestClient as Okx } from "okx-api";
-import { MainClient } from "binance";
-import { RestClientV5 } from "bybit-api";
+import { clients } from "./clients.js";
 import { HOUR } from "./analytics.js";
 import { symbolFor, type Candle, type Market, type Venue } from "./market.js";
 
@@ -75,7 +66,7 @@ function adapter(
   };
 }
 export const gateio = adapter("gateio", async (currency_pair) => {
-  const c = new Gate();
+  const c = clients().gateio();
   const [[t], m, b] = await Promise.all([
     c.getSpotTicker({ currency_pair }),
     c.getSpotCurrencyPair({ currency_pair }),
@@ -92,7 +83,7 @@ export const gateio = adapter("gateio", async (currency_pair) => {
   );
 });
 export const kucoin = adapter("kucoin", async (symbol, start) => {
-  const c = new Kucoin();
+  const c = clients().kucoin();
   const [{ data: t }, { data: m }, { data: b }] = await Promise.all([
     c.get24hrStats({ symbol }),
     c.getSymbol({ symbol }),
@@ -109,7 +100,7 @@ export const kucoin = adapter("kucoin", async (symbol, start) => {
   );
 });
 export const coinbase = adapter("coinbase", async (product_id, start, end) => {
-  const c = new CBAdvancedTradeClient();
+  const c = clients().coinbase();
   const [t, b] = await Promise.all([
     c.getPublicProduct({ product_id }),
     c.getPublicProductCandles({
@@ -134,7 +125,7 @@ export const coinbase = adapter("coinbase", async (product_id, start, end) => {
 export const hyperliquid = adapter(
   "hyperliquid",
   async (coin, startTime, endTime) => {
-    const c = new Hyperliquid();
+    const c = clients().hyperliquid();
     const [[meta, contexts], b] = await Promise.all([
       c.getPerpAssetContexts(),
       c.getCandles({ coin, interval: "1h", startTime, endTime }),
@@ -162,7 +153,7 @@ export const hyperliquid = adapter(
   },
 );
 export const kraken = adapter("kraken", async (pair, start, end) => {
-  const c = new Kraken();
+  const c = clients().kraken();
   const [ticker, meta, b] = await Promise.all([
     c.getTicker({ pair }),
     c.getAssetPairs({ pair }),
@@ -185,7 +176,7 @@ export const kraken = adapter("kraken", async (pair, start, end) => {
   );
 });
 export const htx = adapter("htx", async (symbol) => {
-  const c = new Htx();
+  const c = clients().htx();
   const [tickers, settings, b] = await Promise.all([
     c.getTickers(),
     c.getMarketSymbolsSettings(),
@@ -206,7 +197,7 @@ export const htx = adapter("htx", async (symbol) => {
   );
 });
 export const binance = adapter("binance", async (symbol) => {
-  const c = new MainClient();
+  const c = clients().binance();
   const [t, meta, b] = await Promise.all([
     c.get24hrChangeStatistics({ symbol }),
     c.getExchangeInfo({ symbol }),
@@ -231,7 +222,7 @@ export const binance = adapter("binance", async (symbol) => {
   );
 });
 export const bybit = adapter("bybit", async (symbol) => {
-  const c = new RestClientV5(),
+  const c = clients().bybit(),
     params = { category: "spot" as const, symbol };
   const [tickers, meta, b] = await Promise.all([
     c.getTickers(params),
@@ -251,7 +242,7 @@ export const bybit = adapter("bybit", async (symbol) => {
   );
 });
 export const okx = adapter("okx", async (instId) => {
-  const c = new Okx();
+  const c = clients().okx();
   const [[t], [m], b] = await Promise.all([
     c.getTicker({ instId }),
     c.getInstruments({ instType: "SPOT", instId }),
@@ -267,7 +258,7 @@ export const okx = adapter("okx", async (instId) => {
   );
 });
 export const bitget = adapter("bitget", async (symbol) => {
-  const c = new RestClientV2();
+  const c = clients().bitget();
   const [
     {
       data: [t],

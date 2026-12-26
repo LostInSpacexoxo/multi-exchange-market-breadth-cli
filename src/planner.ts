@@ -88,7 +88,7 @@ function request(m: Market, side: Side, price: string, quantity: string) {
         venue,
         method: "submitOrder",
         params: {
-          "account-id": process.env.HTX_ACCOUNT_ID ?? "<HTX_ACCOUNT_ID>",
+          "account-id": "<HTX_ACCOUNT_ID>",
           symbol,
           type: buy ? "buy-limit" : "sell-limit",
           price,
@@ -150,6 +150,16 @@ function request(m: Market, side: Side, price: string, quantity: string) {
   }
 }
 export type OrderRequest = ReturnType<typeof request>;
+export interface PlannedOrder {
+  asset: string;
+  symbol: string;
+  assetId?: number;
+  side: Side;
+  price: string;
+  quantity: string;
+  notional: string;
+  request: OrderRequest;
+}
 function decimal(value: string) {
   if (typeof value !== "string" || !/^\d{1,20}(\.\d{1,20})?$/.test(value))
     throw new InputError("Expected unsigned decimal");
@@ -196,7 +206,7 @@ export function planRebalance(
     asset,
     weight: allocation / markets.length,
   }));
-  const orders = markets
+  const orders: PlannedOrder[] = markets
     .flatMap((m) => {
       if (m.symbol !== symbolFor(venue, m.asset))
         throw new InputError("Mismatched market");

@@ -82,6 +82,28 @@ function setup(venue) {
   };
   return { markets: [market], fixture: false, asOf: Date.now(), missing: [] };
 }
+const cancellations = {
+  gateio: ["delete", /spot\/orders\/12345/, { id }],
+  kucoin: [
+    "delete",
+    /hf\/orders\/12345/,
+    { code: "200000", data: { orderId: id } },
+  ],
+  htx: ["post", /12345\/submitcancel/, { status: "ok", data: id }],
+  kraken: ["post", /CancelOrder/, { error: [], result: { count: 1 } }],
+  coinbase: [
+    "post",
+    /batch_cancel/,
+    { results: [{ success: true, order_id: id }] },
+  ],
+  bybit: ["post", /order\/cancel/, { retCode: 0, result: { orderId: id } }],
+  bitget: ["post", /cancel-order/, { code: "00000", data: { orderId: id } }],
+  okx: [
+    "post",
+    /cancel-order/,
+    { code: "0", msg: "", data: [{ ordId: id, sCode: "0" }] },
+  ],
+};
 for (const venue of venues) {
   test("signed " + venue, async () => {
     const data = setup(venue);
@@ -136,6 +158,8 @@ for (const venue of venues) {
           };
           signed = signature ? !!h[signature] : !!(p.signature || p.Signature);
           attributed = check(h, p);
+          if (venue === "htx")
+            attributed &&= p["account-id"] === process.env.HTX_ACCOUNT_ID;
           return response;
         });
     }
@@ -159,8 +183,29 @@ for (const venue of venues) {
         .delete(/order/)
         .query((q) => q.orderId === id && q.symbol === "ETHUSDT")
         .reply(200, { orderId: +id });
-      assert.equal((await cancelOrder(venue, local, true)).dryRun, false);
-      await assert.rejects(cancelOrder(venue, local, true), /owned/);
+    } else if (venue === "hyperliquid") {
+      nock(/https:\/\/.+/)
+        .post(
+          "/exchange",
+          (b) => b.action.type === "setReferrer" && b.action.code === "SIEBLY",
+        )
+        .reply(200, { status: "ok", response: { type: "default" } });
+      nock(/https:\/\/.+/)
+        .post(
+          "/exchange",
+          (b) => b.action.type === "cancel" && b.action.cancels[0].o === +id,
+        )
+        .reply(200, {
+          status: "ok",
+          response: { type: "cancel", data: { statuses: ["success"] } },
+        });
+    } else {
+      const [method, path, response] = cancellations[venue];
+      nock(/https:\/\/.+/)
+        [method](path)
+        .reply(200, response);
     }
+    assert.equal((await cancelOrder(venue, local, true)).dryRun, false);
+    await assert.rejects(cancelOrder(venue, local, true), /owned/);
   });
 }

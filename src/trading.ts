@@ -1,14 +1,5 @@
 import { createHash } from "node:crypto";
-import { SpotClient as Htx } from "@siebly/htx-api";
-import { RestClient as Hyperliquid } from "@siebly/hyperliquid-api";
-import { SpotClient as Kraken } from "@siebly/kraken-api";
-import { RestClient as Gate } from "gateio-api";
-import { SpotClient as Kucoin } from "kucoin-api";
-import { CBAdvancedTradeClient } from "coinbase-api";
-import { RestClientV2 } from "bitget-api";
-import { RestClient as Okx } from "okx-api";
-import { MainClient } from "binance";
-import { RestClientV5 } from "bybit-api";
+import { clients } from "./clients.js";
 import { InputError, type OrderRequest } from "./planner.js";
 import { venues, type Venue } from "./market.js";
 
@@ -22,7 +13,7 @@ export function credentials(venue: Venue) {
   }
   const hl = venue === "hyperliquid";
   const apiKey = hl ? "" : need("API_KEY"),
-    apiSecret = need(hl ? "PRIVATE_KEY" : "API_SECRET");
+    apiSecret = hl ? need("PRIVATE_KEY") : need("API_SECRET");
   const apiPass = ["kucoin", "okx", "bitget"].includes(venue)
     ? need("API_PASSPHRASE")
     : undefined;
@@ -30,7 +21,7 @@ export function credentials(venue: Venue) {
   const owner = createHash("sha256")
     .update(JSON.stringify([venue, apiKey || apiSecret, account]))
     .digest("hex");
-  return { apiKey, apiSecret, apiPass, owner };
+  return { apiKey, apiSecret, apiPass, owner, account };
 }
 type Auth = ReturnType<typeof credentials>;
 function accepted(value: unknown, filled = false) {
@@ -42,31 +33,23 @@ function accepted(value: unknown, filled = false) {
     throw Error("Missing order ID");
   return { orderId: String(value), filled };
 }
-export async function submit(
-  r: OrderRequest,
-  { apiKey, apiSecret, apiPass }: Auth,
-) {
-  const auth = { apiKey, apiSecret };
+export async function submit(r: OrderRequest, auth: Auth) {
+  const sdk = clients(auth);
   switch (r.venue) {
     case "gateio": {
-      const x = await new Gate(auth).submitSpotOrder(r.params);
+      const x = await sdk.gateio().submitSpotOrder(r.params);
       return accepted(x.id, x.status === "closed");
     }
     case "kucoin": {
-      const x = await new Kucoin({
-        ...auth,
-        apiPassphrase: apiPass,
-      }).submitHFOrder(r.params);
+      const x = await sdk.kucoin().submitHFOrder(r.params);
       return accepted(x.code === "200000" && x.data.orderId);
     }
     case "coinbase": {
-      const x = await new CBAdvancedTradeClient(auth).submitOrder(r.params);
+      const x = await sdk.coinbase().submitOrder(r.params);
       return accepted(x.success && x.success_response?.order_id);
     }
     case "hyperliquid": {
-      const x = await new Hyperliquid({ privateKey: apiSecret }).submitOrder(
-        r.params,
-      );
+      const x = await sdk.hyperliquid().submitOrder(r.params);
       if (x.status === "ok") {
         const s = x.response.data.statuses[0];
         if ("resting" in s) return accepted(s.resting.oid);
@@ -75,35 +58,29 @@ export async function submit(
       throw Error("Order rejected");
     }
     case "kraken": {
-      const x = await new Kraken(auth).submitOrder(r.params);
+      const x = await sdk.kraken().submitOrder(r.params);
       return accepted(!x.error.length && x.result.txid?.[0]);
     }
     case "htx": {
-      const x = await new Htx(auth).submitOrder(r.params);
+      const x = await sdk
+        .htx()
+        .submitOrder({ ...r.params, "account-id": auth.account });
       return accepted(x.status === "ok" && x.data);
     }
     case "binance": {
-      const x = await new MainClient({
-        api_key: apiKey,
-        api_secret: apiSecret,
-      }).submitNewOrder(r.params);
+      const x = await sdk.binance().submitNewOrder(r.params);
       return accepted(x.orderId, x.status === "FILLED");
     }
     case "bybit": {
-      const x = await new RestClientV5({
-        key: apiKey,
-        secret: apiSecret,
-      }).submitOrder(r.params);
+      const x = await sdk.bybit().submitOrder(r.params);
       return accepted(x.retCode === 0 && x.result.orderId);
     }
     case "okx": {
-      const [x] = await new Okx({ ...auth, apiPass }).submitOrder(r.params);
+      const [x] = await sdk.okx().submitOrder(r.params);
       return accepted(x.sCode === "0" && x.ordId);
     }
     case "bitget": {
-      const x = await new RestClientV2({ ...auth, apiPass }).spotSubmitOrder(
-        r.params,
-      );
+      const x = await sdk.bitget().spotSubmitOrder(r.params);
       return accepted(x.code === "00000" && x.data.orderId);
     }
   }
@@ -116,71 +93,64 @@ export interface Owned {
 }
 export async function cancel(
   { venue, symbol, assetId, orderId }: Owned,
-  { apiKey, apiSecret, apiPass }: Auth,
+  auth: Auth,
 ) {
-  const auth = { apiKey, apiSecret };
+  const sdk = clients(auth);
   switch (venue) {
     case "gateio":
       return (
         (
-          await new Gate(auth).cancelSpotOrder({
+          await sdk.gateio().cancelSpotOrder({
             order_id: orderId,
             currency_pair: symbol,
           })
         ).id === orderId
       );
     case "kucoin": {
-      const x = await new Kucoin({
-        ...auth,
-        apiPassphrase: apiPass,
-      }).cancelHFOrder({ orderId, symbol });
+      const x = await sdk.kucoin().cancelHFOrder({ orderId, symbol });
       return x.code === "200000" && x.data.orderId === orderId;
     }
     case "coinbase":
       return (
-        await new CBAdvancedTradeClient(auth).cancelOrders({
+        await sdk.coinbase().cancelOrders({
           order_ids: [orderId],
         })
       ).results.some((r) => r.success && r.order_id === orderId);
     case "hyperliquid": {
       if (assetId === null || !Number.isSafeInteger(+orderId)) return false;
-      const x = await new Hyperliquid({ privateKey: apiSecret }).cancelOrders({
+      const x = await sdk.hyperliquid().cancelOrders({
         cancels: [{ a: assetId, o: +orderId }],
       });
       return x.status === "ok" && x.response.data.statuses[0] === "success";
     }
     case "kraken": {
-      const x = await new Kraken(auth).cancelOrder({ txid: orderId });
+      const x = await sdk.kraken().cancelOrder({ txid: orderId });
       return !x.error.length && x.result.count === 1 && !x.result.pending;
     }
     case "htx": {
-      const x = await new Htx(auth).cancelOrderById({ orderId, symbol });
+      const x = await sdk.htx().cancelOrderById({ orderId, symbol });
       return x.status === "ok" && x.data === orderId;
     }
     case "binance": {
       if (!Number.isSafeInteger(+orderId)) return false;
-      const x = await new MainClient({
-        api_key: apiKey,
-        api_secret: apiSecret,
-      }).cancelOrder({ symbol, orderId: +orderId });
+      const x = await sdk.binance().cancelOrder({ symbol, orderId: +orderId });
       return String(x.orderId) === orderId;
     }
     case "bybit": {
-      const x = await new RestClientV5({
-        key: apiKey,
-        secret: apiSecret,
-      }).cancelOrder({ category: "spot", symbol, orderId });
+      const x = await sdk
+        .bybit()
+        .cancelOrder({ category: "spot", symbol, orderId });
       return x.retCode === 0 && x.result.orderId === orderId;
     }
     case "okx": {
-      const [x] = await new Okx({ ...auth, apiPass }).cancelOrder({
+      const [x] = await sdk.okx().cancelOrder({
         instId: symbol,
         ordId: orderId,
       });
       return x.sCode === "0" && x.ordId === orderId;
     }
     case "bitget": {
-      const x = await new RestClientV2({ ...auth, apiPass }).spotCancelOrder({
+      const x = await sdk.bitget().spotCancelOrder({
         symbol,
         orderId,
       });
