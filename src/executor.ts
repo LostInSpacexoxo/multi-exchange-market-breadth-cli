@@ -36,7 +36,10 @@ function journal() {
 function reserve(db: DatabaseSync, plan: Plan, owner: string) {
   // Charge each order up to the next cent. Include cancelled and uncertain orders in turnover.
   const amounts = plan.orders.map((o) =>
-    new Decimal(o.notional).mul(100).ceil().toNumber(),
+    new Decimal(o.notional)
+      .toDecimalPlaces(2, Decimal.ROUND_CEIL)
+      .mul(100)
+      .toNumber(),
   );
   if (
     amounts.some(

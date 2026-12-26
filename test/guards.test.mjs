@@ -38,6 +38,18 @@ test("dry default, explicit intent, hard limits and uncertain exposure", async (
     executeRebalance(s, { ...options, budget: "101" }),
     /Per-order/,
   );
+  const tinyLot = {
+    ...s.markets[0],
+    price: "1",
+    step: "0.00000000000000000001",
+  };
+  await assert.rejects(
+    executeRebalance(
+      { ...s, markets: [tinyLot] },
+      { ...options, budget: "100.00000000000000000001" },
+    ),
+    /Per-order/,
+  );
   const basket = (n) => ({
     ...s,
     markets: Array.from({ length: n }, (_, i) => ({
