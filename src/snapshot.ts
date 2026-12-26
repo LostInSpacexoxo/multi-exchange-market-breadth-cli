@@ -1,6 +1,6 @@
 import { setTimeout as delay } from "node:timers/promises";
 import { adapters } from "./adapters.js";
-import { breadth, btcBeta, consensus, dispersion, HOUR } from "./analytics.js";
+import { breadth, btcBeta, consensus, dispersion } from "./analytics.js";
 import {
   majors,
   symbolFor,
